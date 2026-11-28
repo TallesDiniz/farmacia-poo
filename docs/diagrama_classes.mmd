@@ -1,0 +1,98 @@
+classDiagram
+    direction TB
+
+    class Produto {
+        <<abstract>>
+        -_id: int
+        -_nome: str
+        -_preco: Decimal
+        -_estoque: int
+        -_fabricante: str
+        -_validade: date
+        +desconto()* Decimal
+        +categoria()* str
+        +preco_com_desconto() Decimal
+        +exige_receita() bool
+        +esta_vencido(hoje: date) bool
+        +baixar_estoque(qtd: int) None
+    }
+
+    class Medicamento {
+        +DESCONTO_MEDICAMENTO: Decimal = 0.10
+        +desconto() Decimal
+        +categoria() str
+    }
+
+    class Controlado {
+        +DESCONTO_CONTROLADO: Decimal = 0.05
+        +desconto() Decimal
+        +categoria() str
+        +exige_receita() bool
+    }
+
+    class Higiene {
+        +DESCONTO_HIGIENE: Decimal = 0.07
+        +desconto() Decimal
+        +categoria() str
+    }
+
+    class ItemVenda {
+        -_produto: Produto
+        -_quantidade: int
+        -_preco_unitario: Decimal
+        +subtotal() Decimal
+    }
+
+    class Venda {
+        -_id: int
+        -_itens: list~ItemVenda~
+        -_numero_receita: str
+        -_data_hora: datetime
+        +adicionar_item(produto: Produto, qtd: int) None
+        +total() Decimal
+    }
+
+    class Repositorio {
+        <<abstract>>
+        +listar()* list~dict~
+        +buscar_por_id(id: int)* dict
+        +salvar(dados: dict)* dict
+        +atualizar(id: int, dados: dict)* dict
+        +remover(id: int)* None
+    }
+
+    class RepositorioJson {
+        -_caminho: Path
+        +listar() list~dict~
+        +buscar_por_id(id: int) dict
+        +salvar(dados: dict) dict
+        +atualizar(id: int, dados: dict) dict
+        +remover(id: int) None
+    }
+
+    class ErroDeNegocio {
+        <<exception>>
+        +mensagem: str
+    }
+
+    class DadoInvalido {
+        +STATUS_HTTP: int = 422
+    }
+
+    class NaoEncontrado {
+        +STATUS_HTTP: int = 404
+    }
+
+    class Conflito {
+        +STATUS_HTTP: int = 409
+    }
+
+    Produto <|-- Medicamento
+    Medicamento <|-- Controlado
+    Produto <|-- Higiene
+    Venda "1" *-- "1..*" ItemVenda : compõe
+    ItemVenda "*" --> "1" Produto : referencia
+    Repositorio <|-- RepositorioJson
+    ErroDeNegocio <|-- DadoInvalido
+    ErroDeNegocio <|-- NaoEncontrado
+    ErroDeNegocio <|-- Conflito

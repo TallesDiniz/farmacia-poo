@@ -46,6 +46,7 @@ farmacia-poo/
 │   ├── routes/               # FastAPI: recebem requisição e devolvem resposta
 │   └── repositories/         # Repositorio (abstrato) e RepositorioJson
 ├── tests/                    # testes com pytest
+├── docs/                     # documento entregável e diagrama de classes
 ├── main.py
 ├── requirements.txt
 └── README.md
@@ -64,24 +65,24 @@ Qualquer regra de negócio dentro de `routes/` **zera o critério P6**.
 
 ---
 
-## 4. Modelo de domínio (proposta inicial — sujeita a aprovação)
+## 4. Modelo de domínio (aprovado pelo grupo)
 
 ```
 Produto (ABC)
-├── Medicamento
-├── Controlado
-└── Higiene
+├── Medicamento (DESCONTO_MEDICAMENTO = Decimal("0.10"))
+│   └── Controlado (DESCONTO_CONTROLADO = Decimal("0.05"), exige receita)
+└── Higiene (DESCONTO_HIGIENE = Decimal("0.07"))
 
 ItemVenda (produto + quantidade + preço unitário no momento da venda)
-Venda (compõe ItemVenda; calcula total com desconto polimórfico)
+Venda (compõe ItemVenda; agrupa itens repetidos; calcula total com desconto polimórfico)
 ```
 
-- `Produto` é a classe abstrata do topo da hierarquia (herda de `ABC`), com pelo menos um `@abstractmethod` — por exemplo `desconto() -> Decimal` e/ou `categoria() -> str`. Cada filha implementa do seu jeito e chama `super().__init__(...)`.
-- `Venda` **compõe** `ItemVenda` (que referencia `Produto`): composição real, não herança.
-- `Controlado` exige número de receita na venda; `Higiene` e `Medicamento` têm descontos próprios.
+- `Produto` é a classe abstrata do topo da hierarquia (herda de `ABC`), com `@abstractmethod` `desconto() -> Decimal` e `categoria() -> str`. Cada filha implementa do seu jeito e chama `super().__init__(...)`.
+- Atributos comuns de `Produto`: `id` (`int` sequencial), `nome` (`str`), `preco` (`Decimal`), `estoque` (`int`), `fabricante` (`str`), `validade` (`date`).
+- `Controlado` herda de `Medicamento`, sobrescrevendo `desconto()`, `categoria()` e `exige_receita() -> True`.
+- `Venda` **compõe** `ItemVenda` (que referencia `Produto`): composição real, não herança. Itens repetidos do mesmo produto são agrupados.
+- Valores monetários e percentuais usam `Decimal`.
 - Exceções em `app/models/excecoes.py`: `ErroDeNegocio` (base) + `NaoEncontrado` (404), `Conflito` (409), `DadoInvalido` (422).
-
-> **A confirmar com a equipe antes de codar:** nome/atributos de `Produto`, formato do `id` (int sequencial ou UUID), se `Controlado` herda de `Medicamento` ou de `Produto`, e os percentuais de desconto.
 
 ---
 
@@ -89,12 +90,14 @@ Venda (compõe ItemVenda; calcula total com desconto polimórfico)
 
 | Código | Regra | Onde vive | Exceção |
 |---|---|---|---|
-| RN01 | Medicamento **controlado** só pode ser vendido com **número de receita** informado (não vazio) | `models` (validação) | `DadoInvalido` (422) |
+| RN01 | Medicamento **controlado** só pode ser vendido com **número de receita** informado (string não vazia após `.strip()`) | `models` (validação) | `DadoInvalido` (422) |
 | RN02 | **Estoque nunca negativo**: venda maior que o saldo é recusada; saldo não pode ficar < 0 | `models` | `Conflito` (409) |
-| RN03 | **Desconto polimórfico por categoria**: cada subclasse define seu desconto; o controller chama o mesmo método, sem `if`/`isinstance` | `models` (cada filha) | — |
-| RN04 | Total da venda = soma de (preço unitário × quantidade) já com o desconto de cada produto | `models` (`Venda.total()`) | — |
+| RN03 | **Desconto polimórfico por categoria** (`Decimal`): `Medicamento` 10%, `Controlado` 5%, `Higiene` 7%; o controller chama o mesmo método, sem `if`/`isinstance` | `models` (cada filha) | — |
+| RN04 | Total da venda = soma de (preço unitário × quantidade) já com o desconto de cada produto, agrupando itens repetidos do mesmo produto | `models` (`Venda.total()`) | — |
+| RN05 | **Produto vencido** (`validade < data atual`) tem cadastro bloqueado (`DadoInvalido` / 422) e venda bloqueada (`Conflito` / 409) | `models` | `DadoInvalido` (422) / `Conflito` (409) |
+| RN06 | **Exclusão de produto já vendido** (`DELETE /produtos/{id}`) é recusada para preservar histórico | `controllers` | `Conflito` (409) |
 
-Constantes de negócio (ex.: `DESCONTO_MEDICAMENTO = ...`) ficam **na classe**, com comentário/docstring justificando o valor. Valores ainda não definidos — **perguntar ao grupo**.
+Constantes de negócio (`DESCONTO_MEDICAMENTO = Decimal("0.10")`, `DESCONTO_CONTROLADO = Decimal("0.05")`, `DESCONTO_HIGIENE = Decimal("0.07")`) ficam **na classe**, com docstring justificando o valor.
 
 Regras adicionais só entram com justificativa no documento.
 
@@ -232,13 +235,17 @@ Cada integrante escreve **logado na própria conta**. Tabela de identificação 
 
 ---
 
-## 14. Pendências que exigem decisão do grupo
+## 14. Decisões fechadas pelo grupo
 
-1. Valores dos descontos por categoria (RN03) e sua justificativa.
-2. Atributos de `Produto` (nome, preço, estoque, categoria, validade?) e formato do `id`.
-3. `Controlado` herda de `Produto` ou de `Medicamento`?
-4. Formato/validação do número de receita.
-5. Se a venda pode conter itens repetidos do mesmo produto (agrupar ou não).
-6. Se `DELETE` de produto com venda registrada é permitido (409?).
-7. Nomes finais dos endpoints (`/produtos`, `/vendas`…) e se haverá `PATCH` além de `PUT`.
-8. Quem faz cada parte (Kanban) e qual o link do Google Docs.
+1. **Descontos por categoria (RN03, em `Decimal`):** `Medicamento` = `10%`, `Controlado` = `5%`, `Higiene` = `7%` (justificativas registradas no documento).
+2. **Atributos de `Produto` e `id`:** `id` (`int` sequencial), `nome`, `preco`, `estoque`, `fabricante` e `validade` (`date`, bloqueando cadastro e venda de vencidos — RN05).
+3. **Hierarquia:** `Controlado` herda de `Medicamento` (sobrescreve desconto, categoria e exige receita).
+4. **Validação da receita (RN01):** string não vazia após `.strip()`.
+5. **Itens repetidos na venda (RN04):** agrupados (soma das quantidades do mesmo produto).
+6. **Exclusão de produto já vendido (RN06):** bloqueada com `Conflito` (409).
+7. **Endpoints:** `/produtos` e `/vendas` conforme seção 6 *(confirmar na E3 se haverá `PATCH` além de `PUT`)*.
+8. **Equipe e links oficiais:**
+   - **Integrantes:** Talles Miguel dos Santos Diniz (`TallesDiniz`) e João Pedro do Carmo (`docarmojoao4`)
+   - **Repositório:** https://github.com/TallesDiniz/farmacia-poo
+   - **Quadro Kanban:** https://github.com/users/TallesDiniz/projects/4
+   - **Google Docs oficial:** https://docs.google.com/document/d/1v4zy9qS1klGZMCaiJmip9zWuLFlChkiHAzmfLZz04to/edit
