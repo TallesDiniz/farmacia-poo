@@ -1,3 +1,4 @@
+
 """Ponto de entrada da API: uvicorn main:app"""
 
 from __future__ import annotations
@@ -14,5 +15,15 @@ app = FastAPI(
 )
 
 registrar_tratadores(app)
+
 app.include_router(produtos.router)
 app.include_router(vendas.router)
+
+
+@app.get("/")
+def inicio():
+    return {
+        "mensagem": "API da Farmácia de Bairro funcionando!",
+        "versao": "1.0.0",
+        "documentacao": "/docs"
+    }
