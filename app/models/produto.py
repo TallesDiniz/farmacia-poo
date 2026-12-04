@@ -15,6 +15,8 @@ CASAS_DECIMAIS = Decimal("0.01")
 class Produto(ABC):
     """Classe abstrata base para todos os produtos comercializados na farmácia."""
 
+    CAMPOS_EDITAVEIS: tuple[str, ...] = ("nome", "preco", "estoque", "fabricante", "validade")
+
     def __init__(
         self,
         nome: str,
@@ -150,6 +152,31 @@ class Produto(ABC):
             )
         self._estoque -= quantidade
 
+    def atualizar_campos(self, dados: dict[str, Any]) -> None:
+        """Atualiza campos editáveis reutilizando os setters (valida tudo ou nada)."""
+        for campo in dados:
+            if campo not in self.CAMPOS_EDITAVEIS:
+                raise DadoInvalido(f"Campo não editável ou desconhecido: '{campo}'.")
+        anterior = {
+            "_nome": self._nome,
+            "_preco": self._preco,
+            "_estoque": self._estoque,
+            "_fabricante": self._fabricante,
+            "_validade": self._validade,
+        }
+        try:
+            for campo, valor in dados.items():
+                if campo == "validade" and isinstance(valor, str):
+                    try:
+                        valor = date.fromisoformat(valor)
+                    except ValueError as exc:
+                        raise DadoInvalido("Data de validade inválida (use YYYY-MM-DD).") from exc
+                setattr(self, campo, valor)
+        except Exception:
+            for atributo, valor_antigo in anterior.items():
+                setattr(self, atributo, valor_antigo)
+            raise
+
     def to_dict(self) -> dict[str, Any]:
         """Converte o produto em dicionário serializável para persistência JSON."""
         return {
@@ -282,3 +309,36 @@ class Higiene(Produto):
     def categoria(self) -> str:
         """Retorna a categoria 'higiene'."""
         return "higiene"
+
+
+PRODUTOS_POR_CATEGORIA: dict[str, type[Produto]] = {
+    "medicamento": Medicamento,
+    "controlado": Controlado,
+    "higiene": Higiene,
+}
+
+
+def produto_from_dict(dados: dict[str, Any], *, restaurar: bool = False) -> Produto:
+    """Reconstrói a subclasse correta de Produto a partir de um dicionário."""
+    categoria = dados.get("categoria")
+    classe = PRODUTOS_POR_CATEGORIA.get(categoria) if isinstance(categoria, str) else None
+    if classe is None:
+        opcoes = ", ".join(PRODUTOS_POR_CATEGORIA)
+        raise DadoInvalido(f"Categoria inválida. Use uma de: {opcoes}.")
+
+    validade = dados.get("validade")
+    if isinstance(validade, str):
+        try:
+            validade = date.fromisoformat(validade)
+        except ValueError as exc:
+            raise DadoInvalido("Data de validade inválida (use YYYY-MM-DD).") from exc
+
+    return classe(
+        nome=dados.get("nome"),
+        preco=dados.get("preco"),
+        estoque=dados.get("estoque"),
+        fabricante=dados.get("fabricante"),
+        validade=validade,
+        id=dados.get("id"),
+        permitir_vencido=restaurar,
+    )
