@@ -103,14 +103,15 @@ Regras adicionais só entram com justificativa no documento.
 
 ---
 
-## 6. API — rotas previstas (8 a 10)
+## 6. API — rotas previstas (9 rotas)
 
 | Método | Rota | O que faz | Respostas |
 |---|---|---|---|
 | GET | `/produtos?tipo=` | lista produtos, filtro opcional por categoria | 200 |
 | GET | `/produtos/{id}` | busca por id | 200, 404 |
 | POST | `/produtos` | cria produto | 201, 409, 422 |
-| PUT | `/produtos/{id}` | altera produto | 200, 404, 409, 422 |
+| PUT | `/produtos/{id}` | altera produto (todos os campos editáveis) | 200, 404, 422 |
+| PATCH | `/produtos/{id}` | altera produto parcialmente (só os campos enviados) | 200, 404, 422 |
 | DELETE | `/produtos/{id}` | remove produto | 204, 404 |
 | POST | `/vendas` | registra venda (valida estoque e receita) | 201, 404, 409, 422 |
 | GET | `/vendas/{id}` | busca venda | 200, 404 |
@@ -243,7 +244,7 @@ Cada integrante escreve **logado na própria conta**. Tabela de identificação 
 4. **Validação da receita (RN01):** string não vazia após `.strip()`.
 5. **Itens repetidos na venda (RN04):** agrupados (soma das quantidades do mesmo produto).
 6. **Exclusão de produto já vendido (RN06):** bloqueada com `Conflito` (409).
-7. **Endpoints:** `/produtos` e `/vendas` conforme seção 6 *(confirmar na E3 se haverá `PATCH` além de `PUT`)*.
+7. **Endpoints:** `/produtos` e `/vendas` conforme seção 6, **incluindo `PATCH /produtos/{id}`** para alteração parcial (a categoria não é editável em `PUT`/`PATCH`).
 8. **Equipe e links oficiais:**
    - **Integrantes:** Talles Miguel dos Santos Diniz (`TallesDiniz`) e João Pedro do Carmo (`docarmojoao4`)
    - **Repositório:** https://github.com/TallesDiniz/farmacia-poo

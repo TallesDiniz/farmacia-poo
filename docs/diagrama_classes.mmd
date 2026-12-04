@@ -15,6 +15,7 @@ classDiagram
         +exige_receita() bool
         +esta_vencido(hoje: date) bool
         +baixar_estoque(qtd: int) None
+        +atualizar_campos(campos: dict) None
     }
 
     class Medicamento {
@@ -49,6 +50,8 @@ classDiagram
         -_numero_receita: str
         -_data_hora: datetime
         +adicionar_item(produto: Produto, qtd: int) None
+        +validar_receita() None
+        +confirmar() None
         +total() Decimal
     }
 

@@ -89,31 +89,152 @@ O diagrama acima apresenta a estrutura orientada a objetos do sistema da Farmác
 
 ## 4. Decisões de POO
 
-*[A preencher na E2/E3: explicar classe abstrata, polimorfismo, encapsulamento e composição, acompanhados de trechos de código em texto.]*
+**Classe abstrata.** `Produto` herda de `ABC` e declara `desconto()` e `categoria()` como `@abstractmethod`; por isso `Produto(...)` levanta `TypeError`. As filhas implementam o contrato e chamam `super().__init__(...)`.
+
+```python
+class Produto(ABC):
+    @abstractmethod
+    def desconto(self) -> Decimal:
+        """Retorna o percentual de desconto da categoria (RN03)."""
+
+    def preco_com_desconto(self) -> Decimal:
+        fator = Decimal("1") - self.desconto()
+        return (self._preco * fator).quantize(CASAS_DECIMAIS, rounding=ROUND_HALF_UP)
+```
+
+**Polimorfismo.** O desconto é calculado chamando sempre `produto.preco_com_desconto()`; cada subclasse devolve a sua constante (`Medicamento` 10%, `Controlado` 5%, `Higiene` 7%). Nenhum controller ou rota usa `if`/`isinstance` sobre o tipo do produto. Para criar o objeto certo a partir do JSON usa-se um dicionário categoria → classe (`PRODUTOS_POR_CATEGORIA`).
+
+```python
+class Controlado(Medicamento):
+    DESCONTO_CONTROLADO: Decimal = Decimal("0.05")
+
+    def desconto(self) -> Decimal:
+        return self.DESCONTO_CONTROLADO
+
+    def exige_receita(self) -> bool:
+        return True
+```
+
+**Encapsulamento.** Atributos protegidos (`_nome`, `_preco`, `_estoque`...) com `@property`; os setters validam e levantam `DadoInvalido` (nunca `ValueError` cru). A alteração via API (`PUT` e `PATCH`) passa por `Produto.atualizar_campos()`, que reaproveita os mesmos setters; assim a validação é idêntica à do cadastro.
+
+```python
+@estoque.setter
+def estoque(self, valor: int) -> None:
+    if isinstance(valor, bool) or not isinstance(valor, int):
+        raise DadoInvalido("O estoque deve ser um número inteiro.")
+    if valor < 0:
+        raise DadoInvalido("O estoque do produto não pode ser negativo.")
+    self._estoque = valor
+```
+
+**Composição.** `Venda` compõe `ItemVenda` (a lista de itens nasce e morre com a venda) e cada item referencia um `Produto`. O item congela o preço unitário já com desconto no momento da venda, então mudar o preço depois não altera vendas antigas. Itens repetidos são agrupados em `adicionar_item`.
+
+```python
+def adicionar_item(self, produto: Produto, quantidade: int) -> None:
+    existente = self._item_do_produto(produto)
+    total_pedido = quantidade + (existente.quantidade if existente else 0)
+    if total_pedido > produto.estoque:
+        raise Conflito("Estoque insuficiente ...")
+```
+
+**PUT e PATCH.** `PUT` exige todos os campos editáveis (`nome`, `preco`, `estoque`, `fabricante`, `validade`); `PATCH` aceita qualquer subconjunto e altera só o que foi enviado (`model_dump(exclude_unset=True)`). Nos dois a categoria não pode ser alterada (campo extra gera 422) e a validade só é revalidada quando enviada.
 
 ---
 
 ## 5. Arquitetura em Camadas
 
-*[A preencher na E3: detalhar o fluxo completo da requisição HTTP passando por `routes/` → `controllers/` → `models/` → `repositories/` → `app/data/*.json` e o retorno da resposta.]*
+Caminho de uma requisição `POST /vendas`:
+
+1. **`routes/vendas.py`** recebe o JSON; o schema Pydantic valida só o formato e a rota chama o controller.
+2. **`controllers/venda_controller.py`** carrega os produtos pelo repositório, monta a `Venda` e chama os métodos do model.
+3. **`models/venda.py` e `models/produto.py`** aplicam RN01, RN02, RN04 e RN05 e levantam exceções próprias quando uma regra é violada.
+4. **`repositories/repositorio_json.py`** grava em `app/data/produtos.json` e `app/data/vendas.json` usando arquivo temporário + `os.replace`.
+5. A resposta volta pelo mesmo caminho. Se houve `ErroDeNegocio`, o handler de `routes/erros.py` o traduz para o `STATUS_HTTP` da exceção (404, 409 ou 422).
+
+A venda é validada por inteiro antes de qualquer gravação: se um item falha, nenhum estoque é alterado.
 
 ---
 
 ## 6. Tabela de Rotas
 
-*[A preencher na E3: listar todas as rotas com método, caminho, descrição, códigos HTTP e exemplos de JSON de entrada e saída.]*
+| Método | Caminho | O que faz | Códigos |
+| --- | --- | --- | --- |
+| GET | `/produtos?tipo=` | lista produtos, filtro opcional por categoria | 200, 422 |
+| GET | `/produtos/{id}` | busca produto | 200, 404 |
+| POST | `/produtos` | cria produto | 201, 422 |
+| PUT | `/produtos/{id}` | altera todos os campos editáveis | 200, 404, 422 |
+| PATCH | `/produtos/{id}` | altera parcialmente (só os campos enviados) | 200, 404, 422 |
+| DELETE | `/produtos/{id}` | remove produto (RN06) | 204, 404, 409 |
+| POST | `/vendas` | registra venda | 201, 404, 409, 422 |
+| GET | `/vendas/{id}` | busca venda | 200, 404 |
+| GET | `/vendas/{id}/total` | rota de cálculo: total da venda | 200, 404 |
+
+Exemplos de JSON:
+
+`POST /produtos` (entrada)
+
+```json
+{"categoria": "medicamento", "nome": "Dipirona 500mg", "preco": "10.00", "estoque": 10, "fabricante": "Lab Saúde", "validade": "2027-12-31"}
+```
+
+`POST /produtos` (saída, 201)
+
+```json
+{"id": 1, "categoria": "medicamento", "nome": "Dipirona 500mg", "preco": "10.00", "estoque": 10, "fabricante": "Lab Saúde", "validade": "2027-12-31"}
+```
+
+`PATCH /produtos/1` (entrada; só o estoque muda)
+
+```json
+{"estoque": 50}
+```
+
+`PATCH /produtos/1` (saída, 200)
+
+```json
+{"id": 1, "categoria": "medicamento", "nome": "Dipirona 500mg", "preco": "10.00", "estoque": 50, "fabricante": "Lab Saúde", "validade": "2027-12-31"}
+```
+
+`POST /vendas` (entrada)
+
+```json
+{"itens": [{"produto_id": 1, "quantidade": 2}, {"produto_id": 1, "quantidade": 3}], "numero_receita": null}
+```
+
+`GET /vendas/1/total` (saída, 200)
+
+```json
+{"venda_id": 1, "total": "45.00"}
+```
 
 ---
 
 ## 7. Tabela de Erros
 
-*[A preencher na E2/E3: mapear `DadoInvalido` (422), `NaoEncontrado` (404), `Conflito` (409) e cenários que disparam cada exceção.]*
+| Exceção | HTTP | Quando acontece |
+| --- | --- | --- |
+| `NaoEncontrado` | 404 | produto ou venda com o id informado não existe |
+| `Conflito` | 409 | venda acima do estoque (RN02); venda de produto vencido (RN05); exclusão de produto já vendido (RN06) |
+| `DadoInvalido` | 422 | controlado sem receita (RN01); cadastro/alteração com validade vencida (RN05); preço ≤ 0, estoque negativo, nome vazio; `PATCH` sem campos; tipo de filtro inválido; venda sem itens |
+| (validação do Pydantic) | 422 | formato errado (ex.: `estoque` não numérico, campo faltando no `PUT`, campo extra como `categoria` no `PUT`/`PATCH`) |
 
 ---
 
 ## 8. Testes
 
-*[A preencher na E2/E3: listar os testes automatizados, a regra de negócio coberta por cada um e a saída completa do `pytest` em texto.]*
+| Arquivo | O que cobre | Regra |
+| --- | --- | --- |
+| `tests/test_produto.py` | `Produto` não instancia (`TypeError`); desconto por categoria; receita; validade; estoque; `atualizar_campos` | RN03, RN05, RN02 |
+| `tests/test_venda.py` | controlado sem receita; estoque insuficiente; agrupamento e total; produto vencido; preço congelado | RN01, RN02, RN04, RN05 |
+| `tests/test_repositorio.py` | ids sequenciais; persistência após reinício; 404 do repositório | persistência |
+| `tests/test_controllers.py` | venda baixa estoque; venda inválida não altera estoque; exclusão de vendido; PATCH parcial | RN06, PATCH |
+| `tests/test_api.py` | 201, 404, 409, 422 pela API; rota de total; PUT; PATCH; persistência após reinício | todas |
+
+Saída do `pytest`:
+
+```text
+[colar aqui a saída real de `pytest -v` rodada no clone limpo]
+```
 
 ---
 
@@ -144,7 +265,8 @@ Em conformidade com as diretrizes da disciplina, registramos de forma transparen
 | **E1 · Planejamento e Setup** | Definição inicial de requisitos, criação do repositório GitHub, quadro Kanban e estrutura inicial de pastas | Organizar pendências do projeto, sugerir justificativas para os descontos, configurar `.gitignore`, `requirements.txt`, `README.md` e issues do Kanban | O grupo definiu todos os valores de negócio (descontos 10%/5%/7%, uso de `Decimal`, atributos `fabricante` e `validade`, `id` sequencial, herança `Controlado` → `Medicamento`, agrupamento de itens, bloqueio de produto vencido e `409` ao excluir produto vendido) e revisou/aprovou cada etapa antes dos commits. |
 | **E1 · Documentação e Diagrama** | Estruturação inicial do Google Docs e geração do diagrama de classes UML em Mermaid | Estruturar a capa, tabela de identificação, introdução, regras RN01–RN06 e renderizar o diagrama de classes UML | O grupo revisa o texto e o diagrama, completa os dados individuais de identificação e registra suas contribuições próprias no histórico do documento. |
 
-*[Continuar atualizando esta tabela durante a E2 e a E3.]*
+| **E2 · Regras** | `Venda`, `ItemVenda`, `produto_from_dict` e `Produto.atualizar_campos` | Implementar as regras RN01, RN02, RN04 e RN05 e a fábrica de produtos | [A preencher pelo grupo: o que foi revisado/alterado em relação à sugestão da IA] |
+| **E3 · API** | `repositories/`, `controllers/`, `routes/`, `main.py`, rota `PATCH /produtos/{id}` e testes | Implementar a API em 4 camadas, persistência JSON e a alteração parcial | [A preencher pelo grupo: o que foi revisado/alterado em relação à sugestão da IA] |
 
 ---
 
@@ -152,7 +274,7 @@ Em conformidade com as diretrizes da disciplina, registramos de forma transparen
 
 ### 11.1 Conclusão
 
-*[A preencher na E3 após a conclusão da API e dos testes.]*
+O sistema cumpre o objetivo da prova: um backend em quatro camadas com classe abstrata, polimorfismo, composição, exceções próprias traduzidas para HTTP e persistência em JSON sem banco de dados. As regras RN01 a RN06 ficam nos models e nos controllers, e cada uma tem teste. A inclusão do `PATCH` permite corrigir um dado isolado (por exemplo só o estoque) sem reenviar o produto inteiro. Como evolução, o grupo poderia registrar entrada de estoque como operação própria e adicionar relatórios de vendas para o gerente.
 
 ### 11.2 Referências
 

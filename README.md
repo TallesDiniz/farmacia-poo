@@ -22,7 +22,7 @@ farmacia-poo/
 │   ├── routes/         # endpoints FastAPI e schemas Pydantic
 │   └── repositories/   # Repositorio (ABC) e RepositorioJson
 ├── tests/              # testes automatizados com pytest
-├── main.py             # ponto de entrada FastAPI (E3)
+├── main.py             # ponto de entrada FastAPI
 ├── requirements.txt
 └── README.md
 ```
@@ -40,7 +40,7 @@ source .venv/bin/activate
 # 2. Instalar dependências
 pip install -r requirements.txt
 
-# 3. Subir a API (disponível a partir da E3)
+# 3. Subir a API
 uvicorn main:app --reload
 ```
 
@@ -51,3 +51,25 @@ Documentação interativa (Swagger): `http://127.0.0.1:8000/docs`
 ```bash
 pytest
 ```
+
+## Rotas da API
+
+| Método | Rota | O que faz | Respostas |
+| --- | --- | --- | --- |
+| GET | `/produtos?tipo=` | lista produtos (filtro por categoria) | 200, 422 |
+| GET | `/produtos/{id}` | busca produto | 200, 404 |
+| POST | `/produtos` | cria produto | 201, 422 |
+| PUT | `/produtos/{id}` | altera todos os campos editáveis | 200, 404, 422 |
+| PATCH | `/produtos/{id}` | altera parcialmente (só os campos enviados) | 200, 404, 422 |
+| DELETE | `/produtos/{id}` | remove produto (recusa se já vendido) | 204, 404, 409 |
+| POST | `/vendas` | registra venda (valida estoque, validade e receita) | 201, 404, 409, 422 |
+| GET | `/vendas/{id}` | busca venda | 200, 404 |
+| GET | `/vendas/{id}/total` | total da venda com desconto polimórfico | 200, 404 |
+
+Exemplo de `PATCH /produtos/1` (só o estoque muda):
+
+```json
+{ "estoque": 50 }
+```
+
+Os dados ficam em `app/data/produtos.json` e `app/data/vendas.json` e continuam lá após reiniciar o servidor.

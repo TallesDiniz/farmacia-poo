@@ -23,3 +23,6 @@ env/
 Thumbs.db
 .vscode/
 .idea/
+
+# Dados de execução da API (persistência local)
+app/data/*.json
